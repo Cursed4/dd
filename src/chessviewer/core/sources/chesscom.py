@@ -84,6 +84,24 @@ def parse_play_state(state: dict, game_id: str) -> MovesUpdate:
     return MovesUpdate(game_id, decode_tcn(tcn), to_s(clocks[0]), to_s(clocks[1]))
 
 
+_DRAW_CODES = {"agreed", "repetition", "stalemate", "insufficient", "50move", "timevsinsufficient", "draw"}
+
+
+def play_state_result(state: dict, game_id: str) -> GameEnded | None:
+    """Result from a finished play-service state (``finishedAt`` + ``results``), else None."""
+    if not state.get("finishedAt"):
+        return None
+    res = state.get("results") or ["", ""]
+    w, b = (res + ["", ""])[:2]
+    if w == "win":
+        return GameEnded(game_id, "1-0", b or "finished")
+    if b == "win":
+        return GameEnded(game_id, "0-1", w or "finished")
+    if w in _DRAW_CODES or b in _DRAW_CODES:
+        return GameEnded(game_id, "1/2-1/2", w or b)
+    return GameEnded(game_id, "*", w or b or "finished")
+
+
 @dataclass
 class DailyGameSummary:
     game_id: str
@@ -207,11 +225,21 @@ class ChesscomGameSource:
                 stop.wait(self.poll_s)
                 continue
             failures = 0
+            finished = None
             if sr.status_code == 200:
-                mu = parse_play_state(sr.json(), self.game_id)
+                st = sr.json()
+                mu = parse_play_state(st, self.game_id)
                 if len(mu.ucis) != state.get("plies", -1):
                     emit(mu)
                     state["plies"] = len(mu.ucis)
+                finished = play_state_result(st, self.game_id)
+            if finished:
+                data = self._callback()
+                if data and data["game"].get("isFinished"):
+                    self._emit_callback(data, emit, state)
+                else:
+                    emit(finished)
+                return
             # The play service doesn't report results: check the archive
             # whenever the live state disappears, and every ~20 polls.
             if sr.status_code != 200 or polls % 20 == 0:

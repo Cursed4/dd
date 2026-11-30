@@ -156,3 +156,31 @@ def test_live_user_source_waits_with_explanation():
     assert isinstance(events[0], Waiting)
     assert "paste" in events[0].message.lower()
     assert len([e for e in events if isinstance(e, Waiting)]) == 1
+
+
+def test_play_state_finished_result():
+    from chessviewer.core.sources.chesscom import play_state_result
+    fin = load("chesscom_play_state_finished.json")
+    assert play_state_result(fin, "9") == GameEnded("9", "1-0", "resigned")
+    assert play_state_result(load("chesscom_play_state_ongoing.json"), "9") is None
+    assert play_state_result({"finishedAt": "x", "results": ["agreed", "agreed"]}, "9").result == "1/2-1/2"
+    assert play_state_result({"finishedAt": "x", "results": ["timeout", "win"]}, "9") == GameEnded("9", "0-1", "timeout")
+
+
+def test_live_source_ends_from_play_state_when_archive_lags():
+    meta = load("chesscom_play_meta.json")
+    gid = str(meta["legacyId"])
+    fin = load("chesscom_play_state_finished.json")
+    def h(req):
+        p = req.url.path
+        if p == f"/callback/live/game/{gid}":
+            return httpx.Response(404, json={"message": "Game is not found."})
+        if p == f"/service/play/games/{gid}":
+            return httpx.Response(200, json=meta)
+        if p == meta["transports"]["http"]["url"]:
+            return httpx.Response(200, json=fin)
+        return httpx.Response(500)
+    events = []
+    ChesscomGameSource(gid, "live", _client(h), poll_s=0.001).run(events.append, threading.Event())
+    assert events[-1] == GameEnded(gid, "1-0", "resigned")
+    assert len([e for e in events if isinstance(e, MovesUpdate)][-1].ucis) == 141
