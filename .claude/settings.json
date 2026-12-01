@@ -1,0 +1,14 @@
+{
+  "extraKnownMarketplaces": {
+    "ponytail": { "source": { "source": "github", "repo": "DietrichGebert/ponytail" } },
+    "lihfolk": { "source": { "source": "github", "repo": "lihfolk-cy/v2-vault" } },
+    "obsidian-second-brain": { "source": { "source": "github", "repo": "eugeniughelbur/obsidian-second-brain" } },
+    "elementalsouls": { "source": { "source": "github", "repo": "elementalsouls/Claude-BugHunter" } }
+  },
+  "enabledPlugins": {
+    "ponytail@ponytail": true,
+    "lihfolk@lihfolk": true,
+    "obsidian-second-brain@obsidian-second-brain": true,
+    "claude-bughunter@elementalsouls": true
+  }
+}
