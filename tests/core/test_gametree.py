@@ -94,3 +94,10 @@ def test_user_move_at_live_position_stays_a_side_line():
     assert [m.uci() for m in t.game.mainline_moves()] == ["e2e4", "e7e5"]
     assert t.cursor.move == chess.Move.from_uci("c7c5")
     assert len(t.game.next().variations) == 2
+
+
+def test_shorter_live_list_is_a_conflict():
+    t = GameTree()
+    t.sync_live(["e2e4", "e7e5", "g1f3"])
+    with pytest.raises(ValueError):
+        t.sync_live(["e2e4", "e7e5"])

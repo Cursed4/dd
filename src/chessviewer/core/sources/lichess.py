@@ -29,6 +29,7 @@ class LichessStreamParser:
     def __init__(self, game_id: str):
         self.game_id = game_id
         self.ucis: list[str] = []
+        self.fens: list[str] = []  # position after each move in ucis
         self.ended = False
 
     def _result(self, obj: dict) -> GameEnded:
@@ -72,7 +73,14 @@ class LichessStreamParser:
                 ))
             return events
         if "lm" in obj:
-            self.ucis.append(obj["lm"])
+            fen = obj.get("fen")
+            if fen and fen in self.fens:
+                # Takeback: the stream re-sent an earlier position.
+                cut = self.fens.index(fen) + 1
+                del self.ucis[cut:], self.fens[cut:]
+            else:
+                self.ucis.append(obj["lm"])
+                self.fens.append(fen or "")
             events.append(MovesUpdate(self.game_id, list(self.ucis),
                                       obj.get("wc"), obj.get("bc")))
         return events

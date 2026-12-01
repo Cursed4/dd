@@ -35,6 +35,8 @@ class GameTree:
         Returns the number of moves appended. Raises ValueError if the known
         live moves disagree with ``ucis`` or a move is illegal.
         """
+        if len(ucis) < len(self._live_path):
+            raise ValueError("live move list got shorter (takeback)")
         was_live = self.at_live()
         added = 0
         for i, uci in enumerate(ucis):

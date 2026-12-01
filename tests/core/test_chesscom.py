@@ -184,3 +184,15 @@ def test_live_source_ends_from_play_state_when_archive_lags():
     ChesscomGameSource(gid, "live", _client(h), poll_s=0.001).run(events.append, threading.Event())
     assert events[-1] == GameEnded(gid, "1-0", "resigned")
     assert len([e for e in events if isinstance(e, MovesUpdate)][-1].ucis) == 141
+
+
+def test_html_challenge_page_is_retried_not_fatal():
+    responses = [httpx.Response(200, text="<html>checking your browser</html>"),
+                 httpx.Response(200, json=load("chesscom_callback_daily_ongoing.json") | {
+                     "game": load("chesscom_callback_daily_ongoing.json")["game"] | {"isFinished": True}})]
+    def h(req):
+        return responses.pop(0)
+    events = []
+    ChesscomGameSource("1019270182", "daily", _client(h), poll_s=0.001).run(events.append, threading.Event())
+    assert not any(isinstance(e, SourceError) and e.fatal for e in events)
+    assert isinstance(events[-1], GameEnded)

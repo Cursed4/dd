@@ -77,7 +77,7 @@ class _GameState:
 
 
 class MainWindow(QMainWindow):
-    sourceEvent = Signal(object)
+    sourceEvent = Signal(int, object)  # source generation, event
     explorerDone = Signal(int, object, object)  # request id, result-or-None, error-or-None
     engineUpdate = Signal(object)
     engineError = Signal(str)
@@ -98,6 +98,7 @@ class MainWindow(QMainWindow):
         self._explorer_paused_until = 0.0
         self._source_thread: threading.Thread | None = None
         self._source_stop: threading.Event | None = None
+        self._source_gen = 0
         self._current: _GameState | None = None
         self._pending: _GameState | None = None
         self._standalone = GameTree()
@@ -110,7 +111,7 @@ class MainWindow(QMainWindow):
         self._build_menu()
         self._build_shortcuts()
 
-        self.sourceEvent.connect(self.handle_event)
+        self.sourceEvent.connect(self._on_source_event)
         self.explorerDone.connect(self._on_explorer_done)
         self.engineUpdate.connect(self.on_engine_update)
         self.engineError.connect(self.engine_panel.show_message)
@@ -287,6 +288,7 @@ class MainWindow(QMainWindow):
         if err is not None:
             if err.retry_after_s:
                 self._explorer_paused_until = time.monotonic() + err.retry_after_s
+                self._explorer_timer.start(int(err.retry_after_s * 1000) + 50)
             self.stats_panel.show_message(err.message)
             return
         result, board = payload
@@ -341,18 +343,24 @@ class MainWindow(QMainWindow):
         self._standalone = GameTree()
         self._set_status("Connecting…")
         stop = threading.Event()
+        gen = self._source_gen
+
+        def emit(ev):
+            if not stop.is_set():
+                self.sourceEvent.emit(gen, ev)
 
         def run():
             try:
-                source.run(self.sourceEvent.emit, stop)
+                source.run(emit, stop)
             except Exception as exc:
-                self.sourceEvent.emit(SourceError(f"Source failed: {exc}", fatal=True))
+                emit(SourceError(f"Source failed: {exc}", fatal=True))
         self._source_stop = stop
         self._source_thread = threading.Thread(target=run, name="source", daemon=True)
         self._source_thread.start()
         self.refresh_position()
 
     def _stop_source(self) -> None:
+        self._source_gen += 1  # events from older sources are dropped
         if self._source_stop is not None:
             self._source_stop.set()
         self._source_stop = None
@@ -372,6 +380,10 @@ class MainWindow(QMainWindow):
             if st is not None and st.info.game_id == game_id:
                 return st
         return None
+
+    def _on_source_event(self, gen: int, ev: object) -> None:
+        if gen == self._source_gen:
+            self.handle_event(ev)
 
     def handle_event(self, ev: object) -> None:
         if isinstance(ev, GameInfo):
@@ -397,8 +409,13 @@ class MainWindow(QMainWindow):
             try:
                 st.tree.sync_live(ev.ucis)
             except ValueError:
-                st.tree = GameTree(st.info.start_fen)
-                st.tree.sync_live([u for u in ev.ucis])
+                # Takeback or reconnect with a different history: rebuild, but
+                # keep the user where they were if that position still exists.
+                if not self._resync(st, ev.ucis):
+                    if st is self._current:
+                        self._set_status("The live game is out of sync (illegal move received); "
+                                         "showing the last good position.", error=True)
+                    return
             if was_live:
                 st.tree.go_live()
             if ev.white_clock_s is not None or ev.black_clock_s is not None:
@@ -421,6 +438,27 @@ class MainWindow(QMainWindow):
             self._set_status(ev.message)
         elif isinstance(ev, SourceError):
             self._set_status(ev.message, error=True)
+
+    @staticmethod
+    def _resync(st: _GameState, ucis: list[str]) -> bool:
+        new = GameTree(st.info.start_fen)
+        try:
+            new.sync_live(ucis)
+        except ValueError:
+            return False
+        path = []
+        node = st.tree.cursor
+        while node.parent is not None:
+            path.append(node.move)
+            node = node.parent
+        node = new.game
+        for mv in reversed(path):
+            if mv not in node.board().legal_moves:
+                break
+            node = node.variation(mv) if node.has_variation(mv) else node.add_variation(mv)
+        new.go(node)
+        st.tree = new
+        return True
 
     # ------------------------------------------------------------- display
     def _live_label(self) -> str | None:

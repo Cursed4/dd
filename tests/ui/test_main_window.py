@@ -177,3 +177,64 @@ def test_open_pgn(win, tmp_path):
     win.open_pgn_file(p)
     assert [m.uci() for m in win.tree.live_moves()] == ["e2e4", "e7e5", "g1f3"]
     assert win.top_player.text().startswith("B") and win.bottom_player.text().startswith("A")
+
+
+class CapturingSource:
+    def __init__(self, store):
+        self.store = store
+    def run(self, emit, stop):
+        self.store.append(emit)
+        stop.wait(5)
+
+
+def test_stale_source_events_are_ignored(qtbot, tmp_path):
+    emits = []
+    http = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json=MASTERS)))
+    w = MainWindow(Settings(pgn_dir=str(tmp_path)), http, engine_factory=FakeEngine,
+                   source_factory=lambda req: CapturingSource(emits), settings_file=tmp_path / "s.json")
+    qtbot.addWidget(w)
+    w.open_source("https://lichess.org/aaaaAAAA")
+    qtbot.waitUntil(lambda: len(emits) == 1)
+    w.open_source("https://lichess.org/bbbbBBBB")
+    qtbot.waitUntil(lambda: len(emits) == 2)
+    emits[1](info("bbbbBBBB"))
+    qtbot.waitUntil(lambda: w.info is not None)
+    emits[0](info("aaaaAAAA", white="Stale"))
+    emits[0](SourceError("old boom", fatal=True))
+    qtbot.wait(50)
+    assert w.info.game_id == "bbbbBBBB"
+    assert "old boom" not in w.status_label.text()
+    w.close()
+
+
+def test_conflicting_resync_keeps_explored_position(win):
+    win.handle_event(info("g1"))
+    win.handle_event(moves("g1", "e2e4", "e7e5", "g1f3"))
+    win.step_back()
+    shown = win.tree.board().fen()
+    win.handle_event(moves("g1", "e2e4", "e7e5", "b1c3"))
+    assert win.tree.board().fen() == shown
+    assert [m.uci() for m in win.tree.live_moves()] == ["e2e4", "e7e5", "b1c3"]
+
+
+def test_illegal_live_list_reports_error_and_keeps_game(win):
+    win.handle_event(info("g1"))
+    win.handle_event(moves("g1", "e2e4", "e7e5"))
+    win.handle_event(moves("g1", "e2e4", "e7e5", "e2e4"))  # illegal
+    assert [m.uci() for m in win.tree.live_moves()] == ["e2e4", "e7e5"]
+    assert "out of sync" in win.status_label.text().lower()
+
+
+def test_explorer_retries_after_rate_limit_pause(win):
+    from chessviewer.core.explorer import ExplorerError
+    win._explorer_timer.stop()
+    win._on_explorer_done(win._explorer_req, None, ExplorerError("Too many", 0.05))
+    assert win._explorer_timer.isActive()
+
+
+def test_takeback_shortens_live_game(win):
+    win.handle_event(info("g1"))
+    win.handle_event(moves("g1", "e2e4", "e7e5", "g1f3"))
+    win.handle_event(moves("g1", "e2e4", "e7e5"))
+    assert [m.uci() for m in win.tree.live_moves()] == ["e2e4", "e7e5"]
+    assert win.tree.at_live()

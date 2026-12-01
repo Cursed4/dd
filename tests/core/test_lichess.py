@@ -123,3 +123,18 @@ def test_user_source_unknown_user():
     events = []
     LichessUserSource("nobody", _client(lambda r: httpx.Response(404)), poll_s=0.01).run(events.append, threading.Event())
     assert isinstance(events[-1], SourceError) and events[-1].fatal
+
+
+def test_takeback_truncates_move_list():
+    import chess
+    p = LichessStreamParser("x")
+    b = chess.Board()
+    lines = []
+    for u in ["e2e4", "e7e5", "g1f3"]:
+        b.push_uci(u)
+        lines.append(json.dumps({"fen": b.fen(), "lm": u}))
+    for l in lines:
+        p.feed(l)
+    b.pop()  # takeback of Nf3: position after e5, last move e7e5
+    ev = p.feed(json.dumps({"fen": b.fen(), "lm": "e7e5"}))
+    assert ev[-1].ucis == ["e2e4", "e7e5"]

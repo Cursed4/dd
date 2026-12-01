@@ -23,6 +23,17 @@ HEADERS = {"User-Agent": "Mozilla/5.0 (live-chess-viewer)"}
 _RESULTS = {"1-0", "0-1", "1/2-1/2"}
 
 
+class _BadResponse(httpx.HTTPError):
+    """chess.com answered 200 with something that isn't the expected JSON."""
+
+
+def _json(r: httpx.Response):
+    try:
+        return r.json()
+    except ValueError as exc:
+        raise _BadResponse("unexpected response from chess.com") from exc
+
+
 def _int(v) -> int | None:
     try:
         return int(v)
@@ -146,7 +157,9 @@ class ChesscomGameSource:
     def _callback(self) -> dict | None:
         r = self._get(f"/callback/{self.kind}/game/{self.game_id}")
         if r.status_code == 200:
-            data = r.json()
+            data = _json(r)
+            if not isinstance(data, dict):
+                raise _BadResponse("unexpected response from chess.com")
             return data if "game" in data else None
         if r.status_code == 404:
             return None
@@ -208,7 +221,7 @@ class ChesscomGameSource:
                 return
             emit(SourceError(f"chess.com live game {self.game_id} not found.", fatal=True))
             return
-        meta = r.json()
+        meta = _json(r)
         emit(parse_play_meta(meta))
         state["info"] = True
         state_url = meta.get("transports", {}).get("http", {}).get("url") or meta.get("href")
@@ -227,7 +240,7 @@ class ChesscomGameSource:
             failures = 0
             finished = None
             if sr.status_code == 200:
-                st = sr.json()
+                st = _json(sr)
                 mu = parse_play_state(st, self.game_id)
                 if len(mu.ucis) != state.get("plies", -1):
                     emit(mu)
