@@ -8,7 +8,15 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout can't fetch SHA-256 repositories yet; clone directly.
+      - name: Checkout
+        shell: bash
+        run: |
+          git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" _src
+          shopt -s dotglob
+          mv _src/* .
+          rmdir _src
+          git log --oneline -1
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -25,7 +33,15 @@ jobs:
     needs: test
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout can't fetch SHA-256 repositories yet; clone directly.
+      - name: Checkout
+        shell: bash
+        run: |
+          git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" _src
+          shopt -s dotglob
+          mv _src/* .
+          rmdir _src
+          git log --oneline -1
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
