@@ -199,6 +199,20 @@ Easy to turn off in settings. Saving engine evaluations or stats alongside is
 3. **Packaging** — PyInstaller + Qt + bundled Stockfish on Windows; first CI
    build should happen early, not at the end.
 
+### Findings during the build (2026-11-30)
+
+- chess.com **live games in progress** are not served by `/callback/live/game/{id}`
+  (404 until finished). They are readable without login via
+  `/service/play/games/{id}` → `transports.http.url` (moves as TCN pairs, clocks
+  in ms; `finishedAt` + `results` appear when the game ends). Finished games and
+  daily games come from `/callback/{live|daily}/game/{id}`.
+- chess.com **live by username**: no login-free lookup exists. The app polls the
+  featured list `/service/gamelist/top` and explains that other players must be
+  followed by pasting their game link.
+- Lichess opening explorer: `/masters` works without a token; `/lichess`
+  returns 401 without one (token field in Settings). Masters returns at most
+  ~19–20 moves per position.
+
 ## Left to the builder
 
 - Exact visual styling, piece set, board colors, fonts.
